@@ -646,12 +646,17 @@ addToLibrary({
     const capture = (byInput) => {
       if (locked() || (!byInput && (!engaged() || !entered))) return;
       const goFullScreen = byInput && clickGoesFullScreen();
-      // Chrome asks the OS for the mouse's own movement (no acceleration) where it can
-      canvas.requestPointerLock({ unadjustedMovement: true })
-        .catch((e) => (e && e.name === 'NotSupportedError' ? canvas.requestPointerLock() : Promise.reject(e)))
+      // The mouse captured moves as the system's pointer does, at its speed and with its acceleration, as the Windows
+      // client's does (IN_MouseMove reads the cursor), and as a menu's cursor does where the mouse is not captured
+      // (mousemove, below). Not as the mouse itself moved (unadjustedMovement), which is not what a Mac's pointer
+      // moves by, and which Chrome gives a page there in whole counts (it reads
+      // kCGEventUnacceleratedPointerMovementX as an integer): with it, a player on a Mac in Chrome (December 2026) had
+      // the view turn far too slowly at the game's sensitivity, and unevenly at a higher one, and a menu's cursor, the
+      // mouse kept captured in full screen, move far slower than the pointer it stands in for.
+      canvas.requestPointerLock()
         .catch((e) => console.log('input: the mouse was not captured: ' + e.message))
-        // full screen only once the mouse is asked for (twice where the platform has no raw movement): it uses up the
-        // input's user activation, which asking for the mouse needs but leaves
+        // full screen only once the mouse is asked for: it uses up the input's user activation, which asking for the
+        // mouse needs but leaves
         .then(() => goFullScreen && fullScreen(true));
     };
     let releasing = false; // the page let the mouse go (a menu opened), rather than Chrome
