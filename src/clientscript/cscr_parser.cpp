@@ -1477,6 +1477,51 @@ static const ScrModSourcePatch s_scrZombieCap[] =
       "if(!isdefined(level.zombie_ai_limit)){level.zombie_ai_limit=GetDvarInt(\"bo1_mod_zombiecap\");" },
 };
 
+// mod: Starting Round, a room's mod (zombies-hub's server/mods.go, bo1_mod_startround <n>): the level starts on round
+// n, as Black Ops II's does by a setting of its own (maps/mp/zombies/_zm.gsc: startRound), which this game has none of.
+// As there, each player starts with 500 points for each round of it, and the zombies are that round's.
+// - The level's own later starts are difficulty_init's: a difficulty's rounds 8 and 18, of a difficulty that is always
+//   1, and the quick start mutator's round 5. They set level.round_number, and level.first_round false: the first
+//   round then has its full count of zombies (default_max_zombie_func), and comes up as any later round does, without
+//   round 1's introduction (chalk_one_up). The room's round is set the same way, in their place. The function's end is
+//   rewritten whole for the room, from the team pool's points on, which are as they were.
+// - A round's health is reckoned from its number as it begins (round_spawning: ai_calculate_health), so that needs
+//   nothing. What each round's end adds up does: the delay between spawns, down by a twentieth a round to 0.08 s, and
+//   the zombies' speed, the round before's number times the level's multiplier (round_think, and Moon's own). Both are
+//   set to what the rounds before n would have left.
+// - The hellhounds' tracker waits for one round by its number, 5 to 7, which a game from a later round never is on:
+//   no dog round came. The first is as far from the game's first round as the level has it from round 1. The other
+//   trackers need nothing: they take the level's round when they start, which is after this (the monkeys', once the
+//   power is on and a perk bought; Moon's No Man's Land, as spawning begins), or any round past theirs (Five's thief,
+//   Moon's astronaut).
+// The lobby is told no round before n (src/server_mp/sv_lobby_mp.cpp: SV_Lobby_NewRound): the level is on round 1 until
+// difficulty_init, which waits for its players.
+static const ScrModSourcePatch s_scrStartRound[] =
+{
+    { "maps/_zombiemode.gsc", "difficulty_init's round",
+      "// Get team starting points points = set_zombie_var( (\"zombie_team_score_start_\"+players.size+\"p\"), 2000, "
+      "false, column ); /# if( GetDvarInt( #\"zombie_cheat\" ) >= 1 ) { points = 100000; } #/ for ( tp = 0; "
+      "tp<level.team_pool.size; tp++ ) { pool = level.team_pool[ tp ]; pool.score = points; pool.old_score = "
+      "pool.score; pool.score_total = pool.score; } // Other difficulty-specific changes switch ( difficulty ) { case "
+      "\"0\": case \"1\": break; case \"2\": level.first_round = false; level.round_number = 8; break; case \"3\": "
+      "level.first_round = false; level.round_number = 18; break; default: break; } if( "
+      "level.mutators[\"mutator_quickStart\"] ) { level.first_round = false; level.round_number = 5; }",
+      "points=set_zombie_var((\"zombie_team_score_start_\"+players.size+\"p\"),2000,false,column);"
+      "/#if(GetDvarInt(#\"zombie_cheat\")>=1){points=100000;}#/"
+      "for(tp=0;tp<level.team_pool.size;tp++){pool=level.team_pool[tp];pool.score=points;pool.old_score=points;"
+      "pool.score_total=points;}"
+      "r=GetDvarInt(\"bo1_mod_startround\");level.first_round=false;level.round_number=r;"
+      "for(p=0;p<players.size;p++){q=players[p];q.score=r*500;q.score_total=q.score;q.old_score=q.score;}"
+      "d=level.zombie_vars[\"zombie_spawn_delay\"];for(i=1;i<r;i++){if(d>0.08)d*=0.95;else if(d<0.08)d=0.08;}"
+      "level.zombie_vars[\"zombie_spawn_delay\"]=d;"
+      "level.zombie_move_speed=(r-1)*level.zombie_vars[\"zombie_move_speed_multiplier\"];" },
+    // the two comments above the line make the room
+    { "maps/_zombiemode_ai_dogs.gsc", "dog_round_tracker's first dog round",
+      "// PI_CHANGE_BEGIN - JMA - making dog rounds random between round 5 thru 7 // NOTE: RandomIntRange returns a "
+      "random integer r, where min <= r < max level.next_dog_round = randomintrange( 5, 8 );",
+      "level.next_dog_round=randomintrange(5,8)+GetDvarInt(\"bo1_mod_startround\")-1;" },
+};
+
 // zombies: a room of more than 4 players (bo1_players, lobby -max-players: up to 8). The levels were made for 4, and
 // their scripts go by a player's number (GetEntityNumber, entity_num) as if it were 0 to 3: the fifth player had no
 // character, nor arms, nor voice, and no spawn point, the thread that placed them dying on it at the map's origin; some
@@ -1707,7 +1752,7 @@ static void Scr_PatchSource(const ScrModSourcePatch *patches, int count, const c
 
 static void Scr_ModPatchSource(scriptInstance_t inst, const char *extFilename, char *src, int len)
 {
-    static const dvar_s *scriptPerf, *uniqueWallWeapons, *grief, *zombieCap, *players;
+    static const dvar_s *scriptPerf, *uniqueWallWeapons, *grief, *zombieCap, *startRound, *players;
     if (inst != SCRIPTINSTANCE_SERVER || !src || len <= 0)
         return;
     char file[64];
@@ -1732,6 +1777,10 @@ static void Scr_ModPatchSource(scriptInstance_t inst, const char *extFilename, c
         zombieCap = Dvar_FindVar("bo1_mod_zombiecap");
     if (zombieCap && zombieCap->current.integer)
         Scr_PatchSource(s_scrZombieCap, ARRAY_COUNT(s_scrZombieCap), file, src, len, "bo1_mod_zombiecap");
+    if (!startRound)
+        startRound = Dvar_FindVar("bo1_mod_startround");
+    if (startRound && startRound->current.integer > 1) // 1 is the level's own
+        Scr_PatchSource(s_scrStartRound, ARRAY_COUNT(s_scrStartRound), file, src, len, "bo1_mod_startround");
     if (!players)
         players = Dvar_FindVar("bo1_players"); // src/server_mp/sv_lobby_mp.cpp
     if (players && players->current.integer > 4)

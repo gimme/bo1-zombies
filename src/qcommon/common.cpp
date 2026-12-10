@@ -2277,6 +2277,7 @@ void __cdecl Com_Init_Try_Block_Function(char *commandLine)
         _Dvar_RegisterInt("bo1_mod_uniquewallweapons", 0, 0, 1, 0, "Unique Wall Weapons: each wall weapon has one holder at a time");
         _Dvar_RegisterInt("bo1_mod_grief", 0, 0, 1, 0, "Grief: two teams by seat, and a power-up is its taker's team's alone");
         _Dvar_RegisterInt("bo1_mod_zombiecap", 0, 0, 32, 0, "Zombie Cap: this many zombies at once, where the level keeps to 24; 0: the level's");
+        _Dvar_RegisterInt("bo1_mod_startround", 0, 0, 100, 0, "Starting Round: the level starts on this round, each player with 500 points for each round; 0 or 1: the level's, round 1");
     }
     Scr_InitVariables(SCRIPTINSTANCE_SERVER);
     Scr_Init(SCRIPTINSTANCE_SERVER);

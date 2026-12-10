@@ -19,7 +19,8 @@
 //                              rest of that scoreboard then, and the doors they bought (SV_Lobby_Stats), for each
 //                              player whose character is in the game; before "round", with the final down of a game
 //                              that ends there
-//   bo1_lobby: round <round>   a round begins (SV_Lobby_NewRound): a game that never reaches game over counts up to it
+//   bo1_lobby: round <round>   a round begins (SV_Lobby_NewRound): a game that never reaches game over counts up to it.
+//                              The first is the room's Starting Round, in a game with that mod
 //   bo1_lobby: over <round>    game over, on the level's round (level.round_number; none when it keeps no round), as
 //                              its end scoreboard begins (the level's intermission), or as the level exits without one:
 //                              once the level exits, or every player has left the end scoreboard (client_mp/
@@ -365,13 +366,18 @@ static void SV_Lobby_SayOver()
 // A dedicated server's level has gone on to a new round (_zombiemode.gsc round_think: level.round_number, up by one as
 // the last one ends): the lobby hears it, with each player's line of the scoreboard, for a game that ends some other
 // way than at game over (its players quit, a crash, the server stopping), which says neither. A map alone has no lobby
-// to tell.
+// to tell. A game with Starting Round (bo1_mod_startround, src/clientscript/cscr_parser.cpp: s_scrStartRound) says no
+// round before the room's: its level is on round 1 from its start until difficulty_init, which waits for the players,
+// sets the round it starts on.
 static void SV_Lobby_NewRound()
 {
+    static const dvar_s *startRound;
     if (!IsDedicatedServer() || s_shuttingDown)
         return;
+    if (!startRound)
+        startRound = Dvar_FindVar("bo1_mod_startround");
     const int round = SV_Lobby_LevelRound();
-    if (round <= s_roundSaid)
+    if (round <= s_roundSaid || (startRound && round < startRound->current.integer))
         return;
     s_roundSaid = round;
     SV_Lobby_Stats(true);
