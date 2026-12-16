@@ -17,8 +17,10 @@
 //                              before each "round" and "over": a player's line of the report: what they earned, what's
 //                              left of it to spend (the points the game shows, until its end scoreboard's total), the
 //                              rest of that scoreboard then, and the doors they bought (SV_Lobby_Stats), for each
-//                              player whose character is in the game; before "round", with the final down of a game
-//                              that ends there
+//                              player whose character is in the game
+//   bo1_lobby: left <address> <score> <cash> <kills> <headshots> <downs> <revives> <doors>
+//                              before the "out" of a player once round 1 has begun, until game over: the same line,
+//                              as their character leaves the game
 //   bo1_lobby: round <round>   a round begins (SV_Lobby_NewRound): a game that never reaches game over counts up to it.
 //                              The first is the room's Starting Round, in a game with that mod
 //   bo1_lobby: over <round>    game over, on the level's round (level.round_number; none when it keeps no round), as
@@ -346,7 +348,7 @@ static int SV_Lobby_LevelRound()
     return SV_Lobby_IntField(gScrVarPub[SCRIPTINSTANCE_SERVER].levelId, s_roundNumberKey);
 }
 
-static void SV_Lobby_Stats(bool roundBegins);
+static void SV_Lobby_Stats();
 
 // Game over, said once: each player's line of the scoreboard, and the round, for the room's report (zombies-hub's
 // server/t5.go: gameLine), which shows from then on to those back in the room. As the end scoreboard begins, its
@@ -356,7 +358,7 @@ static void SV_Lobby_SayOver()
     if (s_overSaid)
         return;
     s_overSaid = true;
-    SV_Lobby_Stats(false);
+    SV_Lobby_Stats();
     if (const int round = SV_Lobby_LevelRound())
         Com_Printf(15, "bo1_lobby: over %i\n", round);
     else
@@ -380,7 +382,7 @@ static void SV_Lobby_NewRound()
     if (round <= s_roundSaid || (startRound && round < startRound->current.integer))
         return;
     s_roundSaid = round;
-    SV_Lobby_Stats(true);
+    SV_Lobby_Stats();
     Com_Printf(15, "bo1_lobby: round %i\n", round);
 }
 
@@ -440,11 +442,19 @@ void SV_Lobby_ClientEntered(const client_t *cl)
         Com_Printf(15, "bo1_lobby: in %s\n", SV_Lobby_Address(cl->header.netchan.remoteAddress));
 }
 
+static void SV_Lobby_PlayerStats(const char *verb, int i);
+
+// The client's character is still there: SV_DropClient frees it after this.
 void SV_Lobby_ClientLeft(const client_t *cl)
 {
-    s_doors[cl - svs.clients] = 0; // their character's, which goes with them
+    const int i = cl - svs.clients;
     if (SV_Lobby_Says() && !s_shuttingDown && !s_over)
+    {
+        if (s_started && !s_overSaid)
+            SV_Lobby_PlayerStats("left", i);
         Com_Printf(15, "bo1_lobby: out %s\n", SV_Lobby_Address(cl->header.netchan.remoteAddress));
+    }
+    s_doors[i] = 0; // their character's, which goes with them
 }
 
 void SV_Lobby_ClientQuit(const client_t *cl)
@@ -456,31 +466,33 @@ void SV_Lobby_ClientQuit(const client_t *cl)
         Com_Printf(15, "bo1_lobby: quit %s\n", SV_Lobby_Address(cl->header.netchan.remoteAddress));
 }
 
-// Each player's line of the scoreboard as a round begins and at game over, for the report the lobby shows
+// The line of the scoreboard of the player in the client slot, if they have a character, for the report the lobby shows
 // (zombies-hub's server/rooms.go: gameResult): the fields the level's scripts keep it in
 // (src/game/g_client_fields.cpp): the points they earned (score_total, a field of the scripts' own), what's left of
 // them to spend (score, or score_unspent once the level's intermission has put the total in score for its end
 // scoreboard), kills, headshots (a scoreboard column's, which the game keeps whether or not it shows the column), downs
 // and revives (SP's, which MP lacks: gclientSpExt), and the doors they bought, which no scoreboard has
-// (SV_Lobby_BlackBox). A player whose character waits for them, as they dropped, has one too.
-// As a round begins, the game may yet end before game over: that is everyone going down at once, whatever they were
-// doing, so each player has that final down in this line, which the next line, or game over's, replaces.
-static void SV_Lobby_Stats(bool roundBegins)
+// (SV_Lobby_BlackBox).
+static void SV_Lobby_PlayerStats(const char *verb, int i)
+{
+    const client_t *cl = &svs.clients[i];
+    if (cl->header.state <= CS_ZOMBIE || !cl->gentity || !cl->gentity->client)
+        return;
+    const gclient_s *client = cl->gentity->client;
+    const gclientSpExt &sp = G_ClientSpExt(client);
+    const unsigned int player = FindEntityId(SCRIPTINSTANCE_SERVER, i, 0, 0);
+    Com_Printf(15, "bo1_lobby: %s %s %i %i %i %i %i %i %i\n", verb, SV_Lobby_Address(cl->header.netchan.remoteAddress),
+        SV_Lobby_IntField(player, s_scoreTotalKey),
+        SV_Lobby_IntField(player, s_scoreUnspentKey, client->sess.cs.score.score), client->sess.cs.score.kills,
+        client->sess.scoreboardColumnCache[SB_TYPE_HEADSHOTS], sp.downs, sp.revives, s_doors[i]);
+}
+
+// Each player's line as a round begins and at game over (SV_Lobby_PlayerStats). A player whose character waits for
+// them, as they dropped, has one too.
+static void SV_Lobby_Stats()
 {
     for (int i = 0; i < sv_maxclients->current.integer; ++i)
-    {
-        const client_t *cl = &svs.clients[i];
-        if (cl->header.state <= CS_ZOMBIE || !cl->gentity || !cl->gentity->client)
-            continue;
-        const gclient_s *client = cl->gentity->client;
-        const gclientSpExt &sp = G_ClientSpExt(client);
-        const unsigned int player = FindEntityId(SCRIPTINSTANCE_SERVER, i, 0, 0);
-        Com_Printf(15, "bo1_lobby: stats %s %i %i %i %i %i %i %i\n", SV_Lobby_Address(cl->header.netchan.remoteAddress),
-            SV_Lobby_IntField(player, s_scoreTotalKey),
-            SV_Lobby_IntField(player, s_scoreUnspentKey, client->sess.cs.score.score), client->sess.cs.score.kills,
-            client->sess.scoreboardColumnCache[SB_TYPE_HEADSHOTS], sp.downs + (roundBegins ? 1 : 0), sp.revives,
-            s_doors[i]);
-    }
+        SV_Lobby_PlayerStats("stats", i);
 }
 
 // The level's scripts tell their black box what a player bought (bbprint, src/game_mp/g_scr_main_mp.cpp: a format and
