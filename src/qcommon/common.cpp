@@ -189,6 +189,7 @@ int Com_FrameLimitStep(int displayHz, int limit)
 const dvar_t *arcademode;
 const dvar_t *zombiemode;
 const dvar_t *bo1_zombies; // zombies: boot with the SP code zones
+const dvar_t *bo1_sensible_keybinds; // mod: the host's default keys over SP's (com_zombiesSensibleControls)
 const dvar_t *bo1_fov; // mod: the player's field of view (0 = retail cg_fov handling)
 const dvar_t *bo1_writeconfig; // p1 TEST SWITCH: a headless -Client run writes the player config (restart test)
 const dvar_t *legacy_zombiemode;
@@ -1672,45 +1673,39 @@ void __cdecl Com_RunAutoExec(int localClientNum, int controllerIndex)
 // sets to the same values. Its updatevehiclebindings, which acts only in a vehicle, is left out. The game starts with
 // these (Com_ExecStartupConfigs), and the options menu's "Set default controls" puts them back: it runs
 // "exec default_controls.cfg" (Cmd_Exec_f).
-// mod: some keys differ, for zombies: q (SP: lean left) and the wheel switch weapons; e (SP: lean right) uses; ctrl
-// (SP: toggleprone) and c change stance (+stance: a tap crouches, holding goes prone; SP: togglecrouch), and the
-// controls menu lists them as c, then ctrl, as it lists a command's keys in key-code order (Key_GetCommandAssignment);
-// right-click holds ADS (+speed_throw; SP's +toggleads_throw clicks in and out), and toggle ADS is left unbound; mouse 4
-// and v melee; mouse 5 and f (SP: use) throw the tactical grenade (SP: 4); enter and t open the chat; and 1-4 are the
-// d-pad's action slots 1-4 (SP: x, 7, 5 and 6; 1 switched weapons). F9, which SP leaves unbound, toggles the FPS
-// counter (cl_scrn_mp.cpp: bo1_fpscounter). The mod's gamepad settings go back too: Controller Vibration (bo1_rumble)
-// and Aim Assist (bo1_aimassist).
+// mod: F9, which SP leaves unbound, toggles the FPS counter, which is the mod's own (cl_scrn_mp.cpp:
+// bo1_fpscounter). The mod's gamepad settings go back too: Controller Vibration (bo1_rumble) and Aim Assist
+// (bo1_aimassist). Every other key is SP's, unless the game's host asked for its own (com_zombiesSensibleControls).
 static const char com_zombiesDefaultControls[] =
     "unbindall\n"
     "bind w \"+forward\"\n"
     "bind s \"+back\"\n"
     "bind a \"+moveleft\"\n"
     "bind d \"+moveright\"\n"
-    "bind q \"weapnext\"\n"
-    "bind e \"+activate\"\n"
+    "bind q \"+leanleft\"\n"
+    "bind e \"+leanright\"\n"
     "bind SHIFT \"+breath_sprint\"\n"
     "bind MOUSE1 \"+attack\"\n"
-    "bind MOUSE2 \"+speed_throw\"\n"
+    "bind MOUSE2 \"+toggleads_throw\"\n"
     "bind v \"+melee\"\n"
-    "bind MOUSE4 \"+melee\"\n"
-    "bind 1 \"+actionslot 1\"\n"
-    "bind 2 \"+actionslot 2\"\n"
-    "bind 3 \"+actionslot 3\"\n"
-    "bind 4 \"+actionslot 4\"\n"
+    "bind x \"+actionslot 1\"\n"
+    "bind 5 \"+actionslot 3\"\n"
+    "bind 7 \"+actionslot 2\"\n"
+    "bind 6 \"+actionslot 4\"\n"
+    "bind 1 \"weapnext\"\n"
     "bind MWHEELUP \"weapprev\"\n"
     "bind MWHEELDOWN \"weapnext\"\n"
     "bind MOUSE3 \"+frag\"\n"
     "bind g \"+frag\"\n"
-    "bind f \"+smoke\"\n"
-    "bind MOUSE5 \"+smoke\"\n"
+    "bind 4 \"+smoke\"\n"
+    "bind f \"+activate\"\n"
     "bind r \"+reload\"\n"
     "bind TAB \"+scores\"\n"
     "bind t \"chatmodepublic\"\n"
-    "bind ENTER \"chatmodepublic\"\n"
     "bind z \"+talk\"\n"
     "bind SPACE \"+gostand\"\n"
-    "bind CTRL \"+stance\"\n"
-    "bind c \"+stance\"\n"
+    "bind CTRL \"toggleprone\"\n"
+    "bind c \"togglecrouch\"\n"
     "set sensitivity 5\n"
     "set cl_freelook 1\n"
     "set ui_mousePitch 0\n"
@@ -1734,9 +1729,41 @@ static const char com_zombiesDefaultControls[] =
     "set input_invertpitch 0\n"
     "set input_viewSensitivity 1.0\n";
 
+// mod: the keys that differ from SP's where the game's host asked for sensible keybinds (bo1_sensible_keybinds, which
+// zombies-hub's page sets on the command line where its server has ZOMBIES_SENSIBLE_KEYBINDS). They run after SP's,
+// and are the lines that zombies-hub's launcher gives a first game of Black Ops on Plutonium, which has SP's keys too
+// (zombies-hub/launcher/first.go: t5Keys). So a player has the same keys in the browser and on Plutonium, and the
+// launcher gives Black Ops II and III the same, as far as those games go. Right-click holds ADS (SP's
+// +toggleads_throw clicks in and out), and toggle ADS is left unbound; mouse 4, which SP leaves unbound, melees as v
+// does; q (SP: lean left) switches weapons as the wheel does, and 1 (SP: switches weapons) is left unbound; e (SP:
+// lean right) uses, and f (SP: use) throws the tactical grenade as 4 does, so no key leans; and ctrl (SP: toggleprone)
+// and c (SP: togglecrouch) change stance (+stance: a tap crouches, holding goes prone), and the controls menu lists
+// them as c, then ctrl, as it lists a command's keys in key-code order (Key_GetCommandAssignment). The d-pad's slots
+// stay on SP's keys: x, 7, 6 and 5. A letter for unbind would be in lower case: SP's unbind left a key that was named
+// in upper case as it was (Plutonium's t5sp, with "unbind E" in the player's config).
+static const char com_zombiesSensibleControls[] =
+    "bind MOUSE2 \"+speed_throw\"\n"
+    "bind MOUSE4 \"+melee\"\n"
+    "bind q \"weapnext\"\n"
+    "bind e \"+activate\"\n"
+    "bind f \"+smoke\"\n"
+    "bind CTRL \"+stance\"\n"
+    "bind c \"+stance\"\n"
+    "unbind 1\n";
+
 const char *__cdecl Com_ZombiesDefaultControls()
 {
-    return com_zombiesDefaultControls;
+    static char sensible[sizeof(com_zombiesDefaultControls) + sizeof(com_zombiesSensibleControls)];
+
+    if ( !bo1_sensible_keybinds || !bo1_sensible_keybinds->current.enabled )
+        return com_zombiesDefaultControls;
+    if ( !sensible[0] )
+    {
+        memcpy(sensible, com_zombiesDefaultControls, sizeof(com_zombiesDefaultControls) - 1);
+        memcpy(sensible + sizeof(com_zombiesDefaultControls) - 1, com_zombiesSensibleControls,
+            sizeof(com_zombiesSensibleControls));
+    }
+    return sensible;
 }
 
 void __cdecl Com_ExecStartupConfigs(int localClientNum, const char *configFile)
@@ -2504,6 +2531,9 @@ void Com_InitDvars()
     // code_post_gfx. Both sets together need the localize pool raise and the SndDriverGlobals rule in db_registry.cpp.
     // Read once, at boot, by DB_LoadGraphicsAssetsForPC / DB_LoadFastFilesForPC / Load_SndDriverGlobalsAsset.
     bo1_zombies = _Dvar_RegisterBool("bo1_zombies", 0, 0x10u, "Boot with the SP code zones (zombies); set on the command line");
+    // mod: read by Com_ZombiesDefaultControls, as the game starts and at the options menu's "Set default controls"
+    bo1_sensible_keybinds = _Dvar_RegisterBool("bo1_sensible_keybinds", 0, 0x10u,
+        "mod: the default controls are the host's sensible ones, over SP's; set on the command line");
     bo1_writeconfig = _Dvar_RegisterBool("bo1_writeconfig", 0, 0, "p1 test switch: a headless -Client run writes the player config");
     legacy_zombiemode = _Dvar_RegisterBool("legacy_zombiemode", 0, 0x40u, "Current game is a legacy zombie game");
     zombieStopSplitScreen = _Dvar_RegisterBool(
